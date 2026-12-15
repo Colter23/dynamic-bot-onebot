@@ -49,7 +49,7 @@ public object OneBotCommandMapper {
                     IncomingMessageReference(
                         messageId = messageId,
                         rawPayload = segment.rawPayload,
-                    )
+                    ).withTransportId("onebot")
                 }
             }
             .firstOrNull()

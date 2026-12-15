@@ -6,6 +6,9 @@ import cn.evole.onebot.client.core.Bot
 import cn.evole.onebot.client.core.BotConfig
 import cn.evole.onebot.sdk.websocket.handshake.ServerHandshake
 import com.google.gson.JsonArray
+import top.colter.dynamic.core.data.IncomingMessageReference
+import top.colter.dynamic.core.data.TargetAddress
+import top.colter.dynamic.core.plugin.QuotedMessageContent
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,6 +95,11 @@ internal class ForwardWsOneBotGateway(
             }
         }
     }
+
+    override suspend fun loadQuotedMessage(accountId: String, target: TargetAddress, reference: IncomingMessageReference): QuotedMessageContent? =
+        withContext(Dispatchers.IO) {
+            requireBot(accountId).loadQuotedContent(accountId, target, reference)
+        }
 
     override suspend fun sendPrivateMessage(accountId: String, userId: Long, message: JsonArray): OneBotSendOutcome {
         return withContext(Dispatchers.IO) {

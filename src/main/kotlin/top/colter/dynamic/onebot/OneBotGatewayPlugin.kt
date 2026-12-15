@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import top.colter.dynamic.core.config.ConfigApplyResult
 import top.colter.dynamic.core.config.ConfigurablePlugin
 import top.colter.dynamic.core.config.loadOrCreate
+import top.colter.dynamic.core.data.IncomingMessage
+import top.colter.dynamic.core.data.IncomingMessageReference
 import top.colter.dynamic.core.data.PlatformId
 import top.colter.dynamic.core.data.TargetAddress
 import top.colter.dynamic.core.data.TargetKind
@@ -33,6 +35,8 @@ import top.colter.dynamic.core.plugin.MessageSinkRoute
 import top.colter.dynamic.core.plugin.MessageSinkRouteState
 import top.colter.dynamic.core.plugin.MessageTargetCandidate
 import top.colter.dynamic.core.plugin.PluginContext
+import top.colter.dynamic.core.plugin.QuotedMessageContent
+import top.colter.dynamic.core.plugin.QuotedMessageContentProvider
 import top.colter.dynamic.core.tools.loggerFor
 
 private val logger = loggerFor<OneBotGatewayPlugin>()
@@ -41,7 +45,8 @@ private val QQ_PLATFORM_ID = PlatformId.of("qq")
 public class OneBotGatewayPlugin :
     AccountRoutedMessageSinkPlugin,
     MessageSinkMediaDeliveryAdvisor,
-    ConfigurablePlugin<OneBotConfig> {
+    ConfigurablePlugin<OneBotConfig>,
+    QuotedMessageContentProvider {
 
     private var pluginId: String = ONEBOT_PLUGIN_ID
     private var config: OneBotConfig = OneBotConfig()
@@ -64,6 +69,19 @@ public class OneBotGatewayPlugin :
     override val supportedMessageFeatures: Set<MessageSinkFeature> = setOf(MessageSinkFeature.MERGED_FORWARD)
     override val supportedTargetPlatforms: Set<PlatformId> = setOf(QQ_PLATFORM_ID)
     override val supportedTargetKinds: Set<TargetKind> = setOf(TargetKind.GROUP, TargetKind.USER)
+    override val platformId: PlatformId = QQ_PLATFORM_ID
+    override fun supports(message: IncomingMessage): Boolean = message.rawFormat == ONEBOT_RAW_FORMAT
+
+    override suspend fun loadQuotedMessage(
+        target: TargetAddress,
+        botAccountId: String?,
+        reference: IncomingMessageReference,
+    ): QuotedMessageContent? {
+        val accountId = botAccountId?.trim()?.takeIf { it.isNotBlank() }
+            ?: target.accountId?.trim()?.takeIf { it.isNotBlank() }
+            ?: return null
+        return gateway.loadQuotedMessage(accountId, target, reference)
+    }
 
     override suspend fun onLoad(context: PluginContext) {
         pluginId = context.pluginId

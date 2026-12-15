@@ -8,6 +8,9 @@ import cn.evole.onebot.sdk.websocket.WebSocket
 import cn.evole.onebot.sdk.websocket.handshake.ClientHandshake
 import cn.evole.onebot.sdk.websocket.server.WebSocketServer
 import com.google.gson.JsonArray
+import top.colter.dynamic.core.data.IncomingMessageReference
+import top.colter.dynamic.core.data.TargetAddress
+import top.colter.dynamic.core.plugin.QuotedMessageContent
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -238,6 +241,11 @@ internal class ReverseWsOneBotGateway(
             }
         }
     }
+
+    override suspend fun loadQuotedMessage(accountId: String, target: TargetAddress, reference: IncomingMessageReference): QuotedMessageContent? =
+        withContext(Dispatchers.IO) {
+            requireBot(accountId).loadQuotedContent(accountId, target, reference)
+        }
 
     override suspend fun sendPrivateMessage(accountId: String, userId: Long, message: JsonArray): OneBotSendOutcome {
         return withContext(Dispatchers.IO) {

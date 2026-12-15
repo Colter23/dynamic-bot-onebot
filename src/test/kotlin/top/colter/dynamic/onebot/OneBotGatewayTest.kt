@@ -7,6 +7,7 @@ import cn.evole.onebot.sdk.entity.MsgId
 import cn.evole.onebot.sdk.response.contact.LoginInfoResp
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.net.ServerSocket
 import java.util.LinkedList
 import kotlinx.coroutines.delay
@@ -19,8 +20,51 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import top.colter.dynamic.core.data.IncomingMessageSegment
+import top.colter.dynamic.core.data.TargetAddress
+import top.colter.dynamic.core.data.TargetKind
 
 class OneBotGatewayTest {
+    @Test
+    fun quotedCqMessageParsesTextImagesAndEscapedParameters() {
+        val target = TargetAddress.of("qq", TargetKind.GROUP, "200")
+        val payload = JsonObject().apply {
+            addProperty("message_id", -42)
+            addProperty("message_type", "group")
+            addProperty("group_id", 200)
+            addProperty("user_id", 100)
+            addProperty("message", "先看[ CQ:image,file=bad ] [CQ:image,file=img&#44;2.jpg,url=https://example.test/a&#44;b.png]尾&#91;括号&#93;")
+        }
+        val quoted = assertNotNull(parseOneBotQuotedResponse(payload, "100", target, -42))
+
+        assertEquals("先看[ CQ:image,file=bad ] 尾[括号]", quoted.text)
+        val image = assertIs<IncomingMessageSegment.Image>(quoted.segments[1])
+        assertEquals("img,2.jpg", image.file)
+        assertEquals("https://example.test/a,b.png", image.url)
+    }
+
+    @Test
+    fun quotedArrayMustBelongToTheCurrentConversation() {
+        val target = TargetAddress.of("qq", TargetKind.GROUP, "200")
+        val payload = JsonParser.parseString("""
+            {"message_id":42,"message_type":"group","group_id":200,"sender":{"user_id":"100"},"message":[
+              {"type":"text","data":{"text":"schedule"}},
+              {"type":"image","data":{"file":"image.png","url":"https://example.test/image.png"}},
+              {"type":"video","data":{"file":"ignored.mp4"}}
+            ]}
+        """.trimIndent()).asJsonObject
+        val quoted = assertNotNull(parseOneBotQuotedResponse(payload, "100", target, 42))
+
+        assertEquals("100", quoted.senderId)
+        assertEquals("schedule", quoted.text)
+        assertEquals("https://example.test/image.png", assertIs<IncomingMessageSegment.Image>(quoted.segments[1]).url)
+        assertIs<IncomingMessageSegment.Video>(quoted.segments[2])
+        assertNull(parseOneBotQuotedResponse(payload, "100", target.copy(externalId = "201"), 42))
+        assertNull(parseOneBotQuotedResponse(payload, "100", target.copy(kind = TargetKind.USER), 42))
+        assertNull(parseOneBotQuotedResponse(payload, "100", target, 43))
+        payload.remove("group_id")
+        assertNull(parseOneBotQuotedResponse(payload, "100", target, 42))
+    }
 
     @Test
     fun `forward websocket close should return quickly when connection never succeeds`() = runBlocking {

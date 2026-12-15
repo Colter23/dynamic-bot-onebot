@@ -8,7 +8,7 @@ plugins {
 apply(from = "gradle/dynamic-plugin-fatjar.gradle.kts")
 
 group = "top.colter.dynamic"
-version = "0.0.9"
+version = "0.0.10"
 
 repositories {
     mavenLocal()
@@ -21,7 +21,7 @@ configurations.named("testRuntimeClasspath") {
 
 dependencies {
     val coroutinesVersion = "1.11.0"
-    val coreVersion = "0.0.7"
+    val coreVersion = "0.0.8"
     val jacksonVersion = "2.22.0"
     val guavaVersion = "33.4.8-jre"
     val kotlinLoggingVersion = "8.0.4"

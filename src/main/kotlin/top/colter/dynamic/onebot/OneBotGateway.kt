@@ -8,7 +8,12 @@ import cn.evole.onebot.sdk.entity.MsgId
 import cn.evole.onebot.sdk.enums.ActionType
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import top.colter.dynamic.core.data.IncomingMessageReference
 import top.colter.dynamic.core.data.IncomingMessageSegment
+import top.colter.dynamic.core.data.TargetAddress
+import top.colter.dynamic.core.data.TargetKind
+import top.colter.dynamic.core.plugin.QuotedMessageContent
 import top.colter.dynamic.core.plugin.MessageSinkRouteState
 
 internal const val ONEBOT_PLUGIN_ID: String = "onebot-gateway"
@@ -89,6 +94,7 @@ public interface OneBotGateway {
         OneBotConnectionHints()
     public suspend fun probeDownload(accountId: String, uri: String): OneBotDownloadProbeResult =
         OneBotDownloadProbeResult(available = false, reason = "OneBot 网关不支持媒体探测")
+    public suspend fun loadQuotedMessage(accountId: String, target: TargetAddress, reference: IncomingMessageReference): QuotedMessageContent? = null
     public suspend fun sendPrivateMessage(accountId: String, userId: Long, message: JsonArray): OneBotSendOutcome
     public suspend fun sendGroupMessage(accountId: String, groupId: Long, message: JsonArray): OneBotSendOutcome
     public suspend fun sendPrivateForwardMessage(
@@ -158,6 +164,63 @@ public class NoopOneBotGateway : OneBotGateway {
     override suspend fun close() {
     }
 }
+
+internal fun Bot.loadQuotedContent(accountId: String, target: TargetAddress, reference: IncomingMessageReference): QuotedMessageContent? {
+    val messageId = reference.messageId.trim().toIntOrNull() ?: return null
+    // The SDK's typed getMsg models message as a string, but gateways also return segment arrays.
+    val response = customRequest(ActionType.GET_MSG, JsonObject().apply { addProperty("message_id", messageId) })
+        .requireDataOk("get_msg")
+    val data = when (response) {
+        is JsonObject -> response
+        is Map<*, *> -> com.google.gson.Gson().toJsonTree(response).asJsonObject
+        else -> return null
+    }
+    return parseOneBotQuotedResponse(data, accountId, target, messageId)
+}
+
+internal fun parseOneBotQuotedResponse(data: JsonObject, accountId: String, target: TargetAddress, messageId: Int): QuotedMessageContent? {
+    if (data.id("message_id") != messageId.toString()) return null
+    val senderId = (data.get("sender") as? JsonObject)?.id("user_id") ?: data.id("user_id") ?: return null
+    val groupId = data.id("group_id")?.takeUnless { it == "0" }
+    val messageType = (data.get("message_type") as? JsonPrimitive)?.asString
+    val belongsToTarget = when (target.kind) {
+        TargetKind.GROUP -> messageType == "group" && groupId == target.externalId
+        TargetKind.USER -> {
+            val peers = listOfNotNull(data.id("target_id"), data.id("peer_id"), data.id("receiver_id"))
+                .filterNot { it == "0" }
+            messageType == "private" && groupId == null && peers.all { it == accountId || it == target.externalId } &&
+                (senderId == target.externalId || senderId == accountId && target.externalId in peers)
+        }
+        else -> false
+    }
+    if (!belongsToTarget) return null
+    val segments = when (val message = data.get("message")) {
+        is JsonArray -> message.map { item ->
+            val segment = item as? JsonObject ?: return null
+            val type = (segment.get("type") as? JsonPrimitive)?.asString ?: return null
+            val values = (segment.get("data") as? JsonObject)?.entrySet().orEmpty()
+                .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.asString?.let { key to it } }.toMap()
+            oneBotMessageSegment(type, values, item.toString())
+        }
+        is JsonPrimitive -> message.asString.toIncomingSegmentsFromCq()
+        else -> (data.get("raw_message") as? JsonPrimitive)?.asString?.toIncomingSegmentsFromCq() ?: return null
+    }
+    return segments.quotedContent(senderId)
+}
+
+private fun JsonObject.id(key: String): String? = (get(key) as? JsonPrimitive)?.let { value ->
+    when {
+        value.isNumber -> runCatching { value.asBigDecimal.longValueExact().toString() }.getOrNull()
+        value.isString -> value.asString.trim().takeIf(String::isNotBlank)
+        else -> null
+    }
+}
+
+private fun List<IncomingMessageSegment>.quotedContent(senderId: String? = null): QuotedMessageContent = QuotedMessageContent(
+    senderId = senderId,
+    text = filterIsInstance<IncomingMessageSegment.Text>().joinToString("") { it.text },
+    segments = this,
+)
 
 internal object OneBotGatewayFactory {
     fun create(config: OneBotConfig): OneBotGateway {

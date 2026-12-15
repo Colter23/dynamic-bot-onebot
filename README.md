@@ -18,6 +18,8 @@ OneBot 网关插件，用于让 dynamic-bot 通过 OneBot 客户端向 QQ 群或
 
 ## 安装
 
+OneBot `0.0.10` 使用插件 API 6，请搭配主程序 `0.0.12` 或兼容后续版本。主程序 `0.0.11` 请使用 OneBot `0.0.9`。
+
 构建插件：
 
 ```powershell
